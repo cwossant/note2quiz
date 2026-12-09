@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Note2Quiz · Practice sheet</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:var(--foreground,#182c23);font:16px/1.55 "DM Sans",system-ui,sans-serif}main{max-width:660px;margin:auto}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #82948666;padding:12px 0 17px}b.brand{letter-spacing:-.06em;font-size:22px}.brand i{font-style:normal;color:#38916e}header span,small{font-size:14px}section{padding:18px 0}h1{font:600 clamp(32px,6vw,46px)/1.12 Georgia,serif;letter-spacing:-.04em;margin:8px 0 12px}p{margin:6px 0 18px}button,input,textarea{font:inherit}button{cursor:pointer;border:1px solid #82948688;background:transparent;color:inherit;border-radius:8px;padding:8px 14px}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #49a987;outline-offset:2px}.tabs{display:flex;gap:8px;margin:20px 0 14px}.tabs button[aria-pressed=true]{border-color:#318459;background:#e6f4e9;color:#194831}.primary{background:#205c43;color:white;border-color:#205c43;font-weight:650}.sheet{padding:18px;border:1px solid #82948688;border-radius:12px;margin-bottom:15px}label{display:block;font-weight:650;margin-bottom:8px}textarea{display:block;width:100%;background:transparent;color:inherit;border:0;resize:vertical;min-height:110px;line-height:1.65}input[type=file]{max-width:100%}.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.answers{display:grid;gap:8px;margin:15px 0}.answers label{padding:10px;border:1px solid #82948688;border-radius:8px;font-weight:400;margin:0}.answers label:has(:checked){border-color:#318459}.source{border-left:3px solid #62a780;padding-left:12px}progress{width:100%;height:5px;accent-color:#318459}h2{font-size:18px;margin:0 0 8px}[hidden]{display:none}
+#length{width:5em;padding:7px;border:1px solid #82948688;border-radius:6px;color:inherit;background:transparent;margin:0 10px 16px 0}</style><main><header><b class="brand">Note<i>2</i>Quiz</b><span>Design preview</span></header>
+<style>
+dialog{position:fixed;inset:0;box-sizing:border-box;width:min(440px,94vw);max-height:calc(100% - 2rem);overflow:auto;border:1px solid #83968b;border-radius:15px;padding:24px;background:var(--card,#fff);color:inherit}dialog::backdrop{background:#12291d66}fieldset{border:0;padding:0;margin:18px 0}legend{font-weight:650;margin-bottom:5px}fieldset label,.toggle{font-weight:400}input,select,button{accent-color:#205c43}select,#entry{font:inherit;max-width:100%;padding:8px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toggle{margin-left:auto}.feedback{border-left:3px solid #398364;padding-left:12px}button:focus-visible,select:focus-visible{outline:3px solid #49a987}dialog h2{font:600 28px Georgia,serif}
+</style>
+<section id="create">
+<h1>Create a practice test</h1><p>Paste notes, attach study files, or use both.</p>
+<form id="materials"><div class="sheet"><label for="material">Your notes</label><textarea id="material" placeholder="Paste your notes here"></textarea></div>
+<div class="sheet"><label for="doc">Study files</label><input multiple id="doc" type="file" accept=".pdf,.docx,.txt"></div>
+<div class="actions"><button type="submit" class="primary">Create Quiz</button><button type="button" id="sample">Use sample materials</button></div>
+<p><small>This design preview uses water cycle questions.</small></p></form></section>
+<dialog id="settings" aria-labelledby="settings-title"><form id="options"><h2 id="settings-title">Quiz options</h2>
+<label for="length">Number of questions</label><input id="length" type="number" min="1" max="20" required value="5"><small>Up to 20 in this sample</small>
+<fieldset id="types"><legend>Question types</legend><small>Select one or more.</small></fieldset>
+<fieldset><legend>When to show answers</legend><label><input type="radio" name="timing" value="now"> After each answer</label><label><input type="radio" name="timing" value="end" checked> After the exam</label></fieldset>
+<div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary">Start quiz</button></div></form></dialog>
+<section id="quiz" hidden><div class="toolbar"><small id="count"></small><label class="toggle"><input type="checkbox" id="auto"> Auto-next when answered</label></div>
+<progress aria-label="Question progress"></progress><h1 id="question" tabindex="-1"></h1>
+<form id="response"><div class="answers" id="choices"></div><button id="submitAnswer" class="primary">Submit answer</button></form>
+<p class="feedback" id="feedback" role="status"></p><div class="actions"><button id="back">Back</button><button id="skip">Skip</button><button id="next">Next</button></div></section>
+<section id="results" hidden><h1 id="score" tabindex="-1"></h1><p id="summary"></p><div id="review"></div><button id="again">Start over</button></section></main>
+<script>
+const el = id => document.getElementById(id);
+const sampleQuestions=[
+ ['Which process turns liquid water into vapor?',['Condensation','Evaporation','Precipitation','Runoff'],1,'Water changes from liquid to vapor through evaporation.'],
+ ['What happens when water vapor cools into droplets?',['Evaporation','Runoff','Condensation','Infiltration'],2,'When vapor cools, condensation forms droplets.'],
+ ['Which process returns water from clouds to the ground?',['Precipitation','Condensation','Infiltration','Evaporation'],0,'Precipitation returns water to the ground.'],
+ ['Rainwater soaks into the soil. Which process is this?',['Runoff','Precipitation','Condensation','Infiltration'],3,'Infiltration moves water into soil.'],
+ ['Which process carries water over the ground into rivers?',['Condensation','Runoff','Infiltration','Evaporation'],1,'Runoff flows across the ground into rivers.'],
+ ["Which process releases water vapor from leaves?", ["Infiltration", "Transpiration", "Condensation", "Melting"], 1, "Plants release water vapor from their leaves through transpiration."],
+ ["What supplies most of the energy for evaporation at the surface?", ["The Moon", "Earth’s core", "The Sun", "Ocean tides"], 2, "The Sun supplies most of the energy for evaporation at the surface."],
+ ["What is water stored beneath the land surface called?", ["Groundwater", "Runoff", "Cloud cover", "Frost"], 0, "Groundwater is water stored beneath the land surface."],
+ ["Which material can store and transmit groundwater?", ["A cloud", "An ice crystal", "A leaf", "An aquifer"], 3, "An aquifer is a layer of rock or sediment that stores and transmits groundwater."],
+ ["What happens during sublimation?", ["Ice becomes vapor directly", "Vapor becomes rain", "Snow becomes liquid", "Liquid becomes ice"], 0, "During sublimation, ice changes directly into water vapor."],
+ ["What is the reverse of sublimation?", ["Evaporation", "Deposition", "Infiltration", "Transpiration"], 1, "Deposition changes water vapor directly into ice."],
+ ["Which change of state releases liquid water from a snowpack?", ["Freezing", "Condensation", "Melting", "Deposition"], 2, "Melting turns snow or ice into liquid water."],
+ ["Which change turns liquid water into ice?", ["Sublimation", "Melting", "Evaporation", "Freezing"], 3, "Freezing changes liquid water into ice."],
+ ["Why does a paved parking lot often produce more runoff than a meadow?", ["Pavement absorbs more sunlight", "Pavement limits infiltration", "Pavement adds groundwater", "Pavement prevents rain"], 1, "Pavement limits infiltration, so more rainfall becomes surface runoff."],
+ ["What defines a watershed?", ["Its average temperature", "Its total snowfall", "Where its water drains", "How deep its soil is"], 2, "A watershed is an area of land that drains to a common outlet."],
+ ["Which reservoir holds most of Earth’s water?", ["Rivers", "Lakes", "Glaciers", "Oceans"], 3, "Oceans hold most of Earth’s water."],
+ ["Which process replenishes an aquifer?", ["Groundwater recharge", "Surface freezing", "Deposition", "Cloud formation"], 0, "Groundwater recharge occurs when water moves downward and reaches an aquifer."],
+ ["What is the upper surface of the saturated groundwater zone called?", ["The shoreline", "The water table", "The watershed", "The snow line"], 1, "The water table is the upper surface of the saturated groundwater zone."],
+ ["What force pulls runoff downhill?", ["Wind", "Sunlight", "Gravity", "Evaporation"], 2, "Gravity pulls surface runoff downhill."],
+ ["How does water vapor affect humidity?", ["It determines the air’s moisture content", "It removes all moisture from air", "It measures wind speed", "It determines soil depth"], 0, "Humidity describes the amount of water vapor in the air."]
+];
+const blanks = ['evaporation','condensation','Precipitation','Infiltration','Runoff','transpiration','Sun','Groundwater','aquifer','sublimation','Deposition','Melting','Freezing','infiltration','watershed','Oceans','recharge','water table','Gravity','Humidity'];
+const types = ['Multiple choice','True or false','Fill in the blanks','Matching'];
+const falseStatements = [
+ 'Evaporation turns water vapor into liquid.', 'Condensation occurs when liquid warms into vapor.',
+ 'Precipitation carries groundwater upward into clouds.', 'Infiltration moves water across pavement into rivers.',
+ 'Runoff moves rainfall directly into deep soil.', 'Transpiration releases vapor from rocks.',
+ 'The Moon supplies most of the energy for surface evaporation.', 'Groundwater is stored above the land surface.',
+ 'An aquifer prevents all movement of groundwater.', 'Sublimation turns ice into liquid.',
+ 'Deposition turns vapor into liquid water.', 'Melting turns liquid water into ice.',
+ 'Freezing changes ice directly into vapor.', 'Pavement increases infiltration compared with a meadow.',
+ 'Watersheds are defined by average temperature.', 'Rivers hold most of Earth’s water.',
+ 'Recharge takes water away from an aquifer.', 'The water table is the lower boundary of the saturated zone.',
+ 'Wind is the force that pulls runoff downhill.', 'Humidity describes soil depth.'
+];
+const typeInputs = types.map((name,index) => {
+ const label = document.createElement('label');
+ const input = document.createElement('input');
+ input.type = 'checkbox';
+ input.checked = index === 0;
+ label.append(input,' '+name);
+ el('types').append(label);
+ return input;
+});
+function validateSettings(){
+ const count = typeInputs.filter(input => input.checked).length;
+ typeInputs[0].setCustomValidity(count ? '' : 'Choose at least one question type.');
+ el('length').setCustomValidity(el('length').valueAsNumber < count ? 'Choose at least one question per selected type.' : '');
+}
+el('options').oninput = validateSettings;
+function clearMaterialError(){ el('material').setCustomValidity(''); }
+el('material').oninput = clearMaterialError;
+el('doc').onchange = clearMaterialError;
+el('sample').onclick = () => {
+ el('material').value = sampleQuestions.slice(0,5).map(row => row[3]).join(' ');
+ el('material').setCustomValidity('');
+ const files = new DataTransfer();
+ files.items.add(new File([sampleQuestions.slice(5).map(row => row[3]).join('\n')], 'water-cycle.txt', {type:'text/plain'}));
+ el('doc').files = files.files;
+};
+el('materials').onsubmit = event => {
+ event.preventDefault();
+ if (!el('material').value.trim() && el('doc').files.length === 0) {
+  el('material').setCustomValidity('Paste notes or attach a study file to continue.');
+  el('material').reportValidity();
+  return;
+ }
+ el('settings').showModal();
+};
+el('cancel').onclick = () => el('settings').close();
+let questions = [], answers = [], page = 0, immediate = false, timer;
+function makeQuestion(i,type,occurrence){
+ const [prompt,options,key,quote] = sampleQuestions[i];
+ if(type === 1){
+  const truth = occurrence % 2 === 0;
+  return {prompt:truth ? quote : falseStatements[i], options:['True','False'], key:truth?'True':'False',quote,type};
+ }
+ if(type === 2) return {prompt:quote.replace(new RegExp(blanks[i],'i'),'_____'),key:blanks[i],quote,type};
+ if(type === 3){
+  const other = sampleQuestions[(i+1)%sampleQuestions.length];
+  const terms = [options[key],other[1][other[2]]];
+  return {prompt:'Match each question to its answer.',pairs:[prompt,other[0]],options:occurrence%2 ? terms : [...terms].reverse(),key:terms.join(' / '),quote:quote+' '+other[3],type};
+ }
+ return {prompt,options,key:options[key],quote,type};
+}
+function show(id){
+ clearTimeout(timer);
+ for(const section of ['create','quiz','results']) el(section).hidden = section !== id;
+}
+el('options').onsubmit = event => {
+ event.preventDefault();
+ validateSettings();
+ if(!el('options').reportValidity()) return;
+ const selected = types.map((_,i)=>i).filter(i=>typeInputs[i].checked);
+ questions = Array.from({length:el('length').valueAsNumber},(_,i)=>makeQuestion(i,selected[i%selected.length],Math.floor(i/selected.length)));
+ answers = Array(questions.length).fill(null);
+ immediate = el('options').elements.timing.value === 'now';
+ page = 0;
+ el('settings').close();
+ show('quiz');
+ draw();
+};
+const normalize = value => value.trim().toLowerCase().replace(/\s+/g,' ');
+function draw(){
+ clearTimeout(timer);
+ const q = questions[page], answer = answers[page], choices = el('choices');
+ el('count').textContent = (page+1)+' of '+questions.length+' · '+types[q.type];
+ const progress = document.querySelector('progress');
+ progress.max = questions.length;
+ progress.value = page+1;
+ el('question').textContent = q.prompt;
+ choices.replaceChildren();
+ if(q.type === 3){
+  q.pairs.forEach((prompt,i)=>{
+   const label = document.createElement('label'), select = document.createElement('select');
+   select.required = true;
+   select.add(new Option('Choose a match',''));
+   q.options.forEach(term=>select.add(new Option(term,term)));
+   select.value = answer?.parts[i] || '';
+   label.append(prompt,document.createElement('br'),select);
+   choices.append(label);
+  });
+ }else if(q.type === 2){
+  const label = document.createElement('label'), input = document.createElement('input');
+  input.id='entry'; input.required=true; input.value=answer?.value || '';
+  label.append('Missing word or phrase',document.createElement('br'),input);choices.append(label);
+ }else{
+  q.options.forEach(option=>{
+   const label=document.createElement('label'), radio=document.createElement('input');
+   radio.type='radio'; radio.name='choice'; radio.value=option; radio.checked=answer?.value===option;
+   radio.onchange=()=>record(option);
+   label.append(radio,' '+option);choices.append(label);
+  });
+ }
+ for(const field of choices.querySelectorAll('input,select')) field.disabled=!!answer;
+ el('submitAnswer').hidden = !!answer || q.type < 2;
+ el('feedback').textContent = answer ? (immediate ? (answer.correct?'Correct. ':'Incorrect. ')+'Answer: '+q.key+' — '+q.quote : 'Answer recorded.') : '';
+ el('next').hidden = !answer;
+ el('next').textContent = page===questions.length-1?'Finish exam':'Next';
+ el('skip').hidden = !!answer;
+ el('back').disabled = page===0;
+ el('question').focus();
+}
+function record(value,parts){
+ answers[page]={value,parts,correct:normalize(value)===normalize(questions[page].key)};
+ draw();
+ if(el('auto').checked) timer=setTimeout(advance,immediate?3500:250);
+}
+el('response').onsubmit=event=>{
+ event.preventDefault();
+ if(answers[page]) return;
+ if(questions[page].type===2){
+  const input=el('entry');
+  if(input.value.trim()) record(input.value.trim());
+  else {input.setCustomValidity('Enter your answer.');input.reportValidity();input.oninput=()=>input.setCustomValidity('');}
+ }else if(questions[page].type===3){
+  const parts=Array.from(el('choices').querySelectorAll('select'),field=>field.value);
+  record(parts.join(' / '),parts);
+ }
+};
+function advance(){
+ clearTimeout(timer);
+ if(page+1<questions.length){page++;draw();return;}
+ show('results');
+ const correct=answers.filter(answer=>answer?.correct).length;
+ const skipped=answers.filter(answer=>!answer).length;
+ el('score').textContent=correct+' of '+questions.length+' correct';
+ el('summary').textContent=skipped+' skipped. Review your answers below.';
+ el('review').replaceChildren();
+ questions.forEach((q,i)=>{
+  const article=document.createElement('article');
+  article.className='sheet';
+  const title=document.createElement('h2');
+  title.textContent=(i+1)+'. '+q.prompt;
+  article.append(title);
+  const lines=['Your answer: '+(answers[i]?.value || 'Skipped')];
+  if(q.pairs) q.pairs.forEach((pair,j)=>lines.push(pair+' — '+q.key.split(' / ')[j]));
+  else lines.push('Correct answer: '+q.key);
+  lines.push(q.quote);
+  for(const line of lines){const p=document.createElement('p');p.textContent=line;article.append(p);}
+  el('review').append(article);
+ });
+ el('score').focus();
+}
+el('next').onclick=advance;
+el('skip').onclick=advance;
+el('auto').onchange=()=>{clearTimeout(timer);if(el('auto').checked && answers[page]) timer=setTimeout(advance,immediate?3500:250);};
+el('back').onclick=()=>{page--;draw();};
+el('again').onclick=()=>{show('create');el('material').focus();};
+</script></html>
