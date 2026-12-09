@@ -1,5 +1,5 @@
 import { collectMaterial } from './materials.js';
-import { localQuestions, usableReviewQuestion } from './generate.js';
+import { localQuestions, usableReviewQuestion, explainAnswer } from './generate.js';
 
 const el = id => document.getElementById(id);
 const sampleNotes = [
@@ -253,6 +253,10 @@ function answerKey(q) {
   strong.textContent = value;
   key.append(strong);
  }
+ const explanation = document.createElement('span');
+ explanation.className = 'explanation';
+ explanation.textContent = explainAnswer(q);
+ key.append(explanation);
  return key;
 }
 function draw(){

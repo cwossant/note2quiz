@@ -199,6 +199,29 @@ function supportedBlank(clue, key, source) {
     pickBlankTarget(statement)?.term === key;
 }
 
+// Retakes can derive the same rationale from the stored evidence and key.
+function explainClue(term, clue) {
+  const detail = clue.slice(clue.indexOf('_____') + 5).trim().replace(/[.!?]+$/, '');
+  if (detail.startsWith(':')) return term + ', defined in the notes as “' + detail.slice(1).trim() + '”';
+  return term + ', which ' + detail;
+}
+
+export function explainAnswer(question) {
+  if (question.type === 3) {
+    const terms = question.key.split(' / ');
+    const reasons = question.pairs.map((clue, i) => explainClue(terms[i], clue));
+    return 'The first clue describes ' + reasons[0] + ', and the second describes ' + reasons[1] + '.';
+  }
+  if (question.type === 1) {
+    const target = pickBlankTarget(question.quote);
+    const clue = question.quote.slice(0, target.index) + '_____' + question.quote.slice(target.index + target.term.length);
+    const proposed = question.prompt.match(/^According to the material, “([^”]+)”/)?.[1];
+    const correction = question.key === 'False' && proposed ? 'the clue gives the function or definition of ' : 'the clue describes ';
+    return question.key + ' because ' + correction + explainClue(target.term, clue) + '.';
+  }
+  return 'The clue describes ' + explainClue(question.key, question.prompt) + '.';
+}
+
 function matchCase(sample, target) {
   if (/^[A-Z]{2,}$/.test(target)) return sample;
   if (/^[A-Z]/.test(target) && /^[a-z]/.test(sample)) return sample[0].toUpperCase() + sample.slice(1);
