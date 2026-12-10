@@ -72,23 +72,12 @@ el('materials').onsubmit = async event => {
   const files = [...el('doc').files];
   sections = await collectMaterial(el('material').value, files, status, {pageRange: el('page-range').value});
   draftTitle = buildQuizTitle(el('material').value, files);
-  el('passages').replaceChildren();
-  for (const section of sections) {
-   const label = document.createElement('label');
-   label.className = 'sheet';
-   const input = document.createElement('textarea');
-   input.value = section.text;
-   input.oninput = () => {section.text = input.value;};
-   label.append(section.source,input);
-   el('passages').append(label);
-  }
   status('');
-  show('preview');
+  el('generation-status').textContent = '';
+  el('settings').showModal();
  } catch(error) {status(error.message);}
  finally {controls.forEach(control => control.disabled = false);}
 };
-el('preview-back').onclick = () => show('create');
-el('options-open').onclick = () => {el('generation-status').textContent='';el('settings').showModal();};
 el('cancel').onclick = () => el('settings').close();
 const STORAGE_KEY = 'note2quiz:saved-quizzes';
 const MAX_SAVED_QUIZZES = 20;
@@ -259,7 +248,7 @@ function startMissedQuiz(quizEntry, missedIndices) {
 function show(id){
  clearTimeout(timer);
  clearInterval(countdown);
- for(const section of ['create','quiz','results','editor','preview','cards']) el(section).hidden = section !== id;
+ for(const section of ['create','quiz','results','editor','cards']) el(section).hidden = section !== id;
  if (id === 'create') renderSavedQuizzes();
 }
 let loading = false;
@@ -426,7 +415,7 @@ function editQuiz(entry,count) {
   saveNewQuiz(draft);
   if (start) startQuiz(draft, count, null, true);
   else show('create');
- }, () => show(count ? 'preview' : 'create'));
+ }, () => show('create'));
 }
 function studyCards(entry) {
  let index = 0;

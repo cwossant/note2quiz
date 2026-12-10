@@ -1,5 +1,5 @@
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp']);
-const MAX_OCR_PDF_PAGES = 15;
+const MAX_OCR_PIXELS = 8_000_000;
 
 function cleanLine(line) {
   return line.replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim();
@@ -56,7 +56,8 @@ function extractPdfPageLines(items) {
     }
   }
   if (current.trim()) lines.push(cleanLine(current));
-  return lines.join('\n');
+  // Lecture PDFs often put each visual line of one sentence in a separate text item.
+  return lines.join('\n').replace(/([^.!?:\n])\n(?=[a-z])/g, '$1 ');
 }
 
 export function extractPptxSlideXml(xml) {
@@ -113,31 +114,69 @@ async function runOcrOnSources(sources, onStatus) {
   return chunks.join('\n');
 }
 
-async function ocrPdfDocument(doc, selected, onStatus) {
-  const { createWorker } = await import('tesseract.js');
-  const worker = await createWorker('eng');
-  const pages = new Map();
+function mergePageText(nativeText, imageText) {
+  const normalize = text => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const known = ' ' + normalize(nativeText) + ' ';
+  const extra = imageText.split('\n').map(cleanLine).filter(line => {
+    const words = normalize(line);
+    return words && !known.includes(' ' + words + ' ');
+  });
+  return [nativeText, ...new Set(extra)].filter(Boolean).join('\n');
+}
+
+async function recognizePdfPage(page, worker, operationsFilter) {
+  const base = page.getViewport({scale: 1});
+  const scale = Math.min(3, Math.sqrt(MAX_OCR_PIXELS / (base.width * base.height)), 8192 / Math.max(base.width, base.height));
+  const viewport = page.getViewport({scale});
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
   try {
-    for (let i = 0; i < selected.length; i++) {
-      const pageNum = selected[i];
-      if (onStatus) onStatus(`Scanning PDF with OCR (page ${i + 1} of ${selected.length})…`);
-      const page = await doc.getPage(pageNum);
-      const viewport = page.getViewport({ scale: 1.8 });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      const context = canvas.getContext('2d');
-      await page.render({ canvasContext: context, viewport }).promise;
-      const { data } = await worker.recognize(canvas);
-      page.cleanup();
-      canvas.width = 0;
-      canvas.height = 0;
-      if (data?.text?.trim()) pages.set(pageNum, data.text.trim());
-    }
+    await page.render({canvas, viewport, operationsFilter, background: 'white'}).promise;
+    const {data} = await worker.recognize(canvas, {}, {blocks: true});
+    if (!data.blocks) return data.text || '';
+    return data.blocks.flatMap(block => block.paragraphs.map(paragraph =>
+      paragraph.lines.filter(line => line.confidence >= 55).map(line => line.text.trim()).join(' ')
+    )).filter(Boolean).join('\n');
   } finally {
-    await worker.terminate();
+    canvas.width = canvas.height = 0;
   }
-  return pages;
+}
+
+async function readPdfPages(doc, pdf, fileName, pageRange, onStatus) {
+  const {OPS} = pdf;
+  const imageOps = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject,
+    OPS.paintImageXObjectRepeat, OPS.paintImageMaskXObjectRepeat, OPS.paintInlineImageXObjectGroup, OPS.paintImageMaskXObjectGroup]);
+  const textOps = new Set([OPS.showText, OPS.showSpacedText, OPS.nextLineShowText, OPS.nextLineSetSpacingShowText]);
+  const sections = [];
+  let worker;
+  try {
+    for (const number of parsePageRange(pageRange, doc.numPages)) {
+      const page = await doc.getPage(number);
+      try {
+        const content = await page.getTextContent();
+        let text = extractPdfPageLines(content.items);
+        const sparse = text.length < 20;
+        if (sparse || (await page.getOperatorList()).fnArray.some(op => imageOps.has(op))) {
+          onStatus?.(`Reading images in ${fileName} · Page ${number} of ${doc.numPages}…`);
+          if (!worker) {
+            const {createWorker, PSM} = await import('tesseract.js');
+            worker = await createWorker('eng');
+            await worker.setParameters({tessedit_pageseg_mode: PSM.AUTO});
+          }
+          // Hide selectable text on mixed pages so it cannot crowd out small image labels.
+          const filter = sparse ? undefined : (index, list) => !textOps.has(list.fnArray[index]);
+          text = mergePageText(text, await recognizePdfPage(page, worker, filter));
+        }
+        if (text) sections.push({source: fileName + ' · Page ' + number, text});
+      } finally {
+        page.cleanup();
+      }
+    }
+    return sections;
+  } finally {
+    if (worker) await worker.terminate();
+  }
 }
 
 async function readFile(file, onStatus, pageRange) {
@@ -160,22 +199,7 @@ async function readFile(file, onStatus, pageRange) {
     const task = pdf.getDocument({ data: await file.arrayBuffer() });
     try {
       const doc = await task.promise;
-      const pageNumbers = parsePageRange(pageRange, doc.numPages);
-      const pages = new Map();
-      const scans = [];
-      for (const pageNum of pageNumbers) {
-        const page = await doc.getPage(pageNum);
-        const content = await page.getTextContent();
-        const pageText = extractPdfPageLines(content.items);
-        page.cleanup();
-        pages.set(pageNum, pageText);
-        if (pageText.length < 20) scans.push(pageNum);
-      }
-      if (scans.length > MAX_OCR_PDF_PAGES) throw Error('Select a range with at most 15 scanned pages.');
-      if (scans.length) {
-        for (const [number,text] of await ocrPdfDocument(doc, scans, onStatus)) pages.set(number,text);
-      }
-      return [...pages].filter(([,text]) => text).map(([number,text]) => ({source: file.name + ' · Page ' + number, text}));
+      return await readPdfPages(doc, pdf, file.name, pageRange, onStatus);
     } finally {
       await task.destroy();
     }

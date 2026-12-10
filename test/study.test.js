@@ -47,7 +47,7 @@ test('slide headings and instructions stay out of direct true/false questions', 
   }
 });
 
-test('edited material and questions survive save, retake, timed scoring and flashcard review', async () => {
+test('materials open quiz options directly and edited questions survive save, retake, timed scoring and flashcard review', async () => {
   document.body.innerHTML = readFileSync('index.html','utf8');
   const id = name => document.getElementById(name);
   id('settings').showModal = () => id('settings').open = true;
@@ -55,14 +55,11 @@ test('edited material and questions survive save, retake, timed scoring and flas
   await import('../src/quiz.js');
   id('material').value = [first,second,third].join('\n');
   await id('materials').onsubmit(new Event('submit'));
-  const preview = id('passages').querySelector('textarea');
-  preview.value = preview.value.replace(third,'Infiltration moves water into soil beneath the surface.');
-  preview.dispatchEvent(new Event('input'));
-  id('options-open').click();
+  expect(id('settings').open).toBe(true);
   await id('options').onsubmit(new Event('submit'));
   const panels = id('edit-list').querySelectorAll('details');
   expect(panels).toHaveLength(3);
-  expect(id('edit-list').textContent).not.toContain(third);
+  expect(id('edit-list').textContent).toContain(third);
   panels[2].querySelector('button').click();
   const prompt = id('edit-list').querySelector('input');
   prompt.value = 'Which concept fits the evidence?';
