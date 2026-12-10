@@ -1,22 +1,26 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Note2Quiz · Practice sheet</title>
-<link rel="stylesheet" href="/src/style.css"><body><main><header><b class="brand">Note<i>2</i>Quiz</b><span>Practice tests</span></header>
+<link rel="stylesheet" href="/src/style.css"><body><main><header><b class="brand">Note<i>2</i>Quiz</b><button type="button" id="theme" aria-pressed="false">Dark mode</button></header>
 
 <section id="create">
 <h1>Create a practice test</h1><p>Paste notes, attach study files, or use both.</p>
 <form id="materials"><div class="sheet"><label for="material">Your notes</label><textarea id="material" placeholder="Paste your notes here"></textarea></div>
-<div class="sheet"><label for="doc">Study files</label><input multiple id="doc" type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp"></div>
-<div class="actions"><button type="submit" class="primary">Create Quiz</button><button type="button" id="sample">Use sample materials</button></div>
-<p><small>PDF (text or scanned), DOCX, TXT, and images supported. Up to 10 MB of files.</small></p></form>
-<div id="saved" class="saved" hidden><h2>Previously created quizzes</h2><div id="saved-list"></div></div></section>
+<div class="sheet"><label for="doc">Study files</label><input multiple id="doc" type="file" accept=".pdf,.docx,.pptx,.txt,.png,.jpg,.jpeg,.webp"></div>
+<label id="range-label" hidden>Pages for each PDF (optional)<input id="page-range" placeholder="All pages, or 2, 4–6"></label>
+<div class="actions"><button type="submit" class="primary">Preview material</button><button type="button" id="sample">Use sample materials</button></div>
+<p><small>PDF (text or scanned), DOCX, PPTX, TXT, and images supported. Up to 10 MB of files.</small></p><p id="read-status" role="status"></p></form>
+<div id="saved" class="saved" hidden><h2>Previously created quizzes</h2><label>Filter by subject <select id="subject-filter"><option value="">All subjects</option></select></label><div id="saved-list"></div></div></section>
+<section hidden id="preview"><h1>Review your material</h1><p>Correct the extracted text or clear a section to leave it out.</p><div id="passages"></div><div class="actions"><button id="options-open" class="primary">Quiz options</button><button id="preview-back">Back to materials</button></div></section>
+<section hidden id="editor"><h1>Review questions</h1><form id="edit-form"><label>Quiz name<input id="quiz-name" required maxlength="120"></label><label>Subject<input id="subject" maxlength="80"></label><label>Time limit in minutes (optional)<input id="minutes" type="number" min="1" max="240"></label><p id="edit-count"></p><div id="edit-list"></div><div class="actions"><button class="primary">Save and start quiz</button><button id="save-only">Save to library</button><button type="button" id="edit-cancel">Cancel</button></div></form></section>
+<section hidden id="cards"><h1>Flashcards</h1><article class="sheet"><small id="card-count"></small><h2 id="card-front"></h2><div id="card-answer" hidden></div></article><div class="actions"><button id="flip" class="primary">Show answer</button><button id="card-prev">Previous</button><button id="card-next">Next</button><button id="card-close">Close</button></div></section>
 <dialog id="settings" aria-labelledby="settings-title"><form id="options"><h2 id="settings-title">Quiz options</h2>
 <label for="length">Number of questions</label><input id="length" type="number" min="1" max="100" required value="5"><small>1–100 questions</small>
 <fieldset id="types"><legend>Question types</legend><small>Select one or more.</small></fieldset>
 <fieldset><legend>When to show answers</legend><label><input type="radio" name="timing" value="now"> After each answer</label><label><input type="radio" name="timing" value="end" checked> After the exam</label></fieldset>
-<div class="actions"><button type="button" id="cancel">Cancel</button><button id="generate" class="primary">Start quiz</button></div><p id="generation-status" role="status"></p></form></dialog>
-<section id="quiz" hidden><div class="toolbar"><small id="count"></small></div>
+<div class="actions"><button type="button" id="cancel">Cancel</button><button id="generate" class="primary">Generate questions</button></div><p id="generation-status" role="status"></p></form></dialog>
+<section id="quiz" hidden><div class="toolbar"><small id="count"></small><strong id="clock"></strong></div>
 <small id="engine"></small><progress aria-label="Question progress"></progress><h1 id="question" tabindex="-1"></h1>
 <form id="response"><div class="answers" id="choices"></div><button id="submitAnswer" class="primary">Submit answer</button></form>
-<p class="feedback" id="feedback" role="status"></p><div class="actions"><button id="back">Back</button><button id="skip">Skip</button><button id="next">Next</button><button type="button" id="exit" style="margin-left:auto">Exit</button></div><div class="quiz-footer"><label class="toggle"><input type="checkbox" id="auto"> Auto-next when answered</label></div></section>
+<p class="feedback" id="feedback" role="status"></p><div class="actions"><button id="back">Back</button><button id="skip">Skip</button><button id="next">Next</button><button type="button" id="exit" style="margin-left:auto">Exit</button></div><div class="quiz-footer"><small>1–4 to choose · Enter to continue</small><label class="toggle"><input type="checkbox" id="auto"> Auto-next when answered</label></div></section>
 <section id="results" hidden><h1 id="score" tabindex="-1"></h1><p id="summary"></p><div class="actions"><button type="button" id="retake" class="primary">Retake quiz</button><button type="button" id="retry-missed" hidden>Retry missed</button><button type="button" id="again">Start over</button></div><div id="review"></div></section></main>
 <script type="module" src="/src/quiz.js"></script></body></html>

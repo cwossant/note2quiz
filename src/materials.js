@@ -1,8 +1,37 @@
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp']);
 const MAX_OCR_PDF_PAGES = 15;
 
-function cleanPdfLine(line) {
+function cleanLine(line) {
   return line.replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim();
+}
+
+export function parsePageRange(rangeText, totalPages) {
+  if (!rangeText || !rangeText.trim()) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages = new Set();
+  for (const rawPart of rangeText.replace(/[–—]/g, '-').split(',')) {
+    const part = rawPart.trim();
+    if (!part) continue;
+    const single = part.match(/^(\d+)$/);
+    const span = part.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (single) {
+      const page = Number(single[1]);
+      if (page < 1 || page > totalPages) throw Error(`Page ${page} is out of range (1–${totalPages}).`);
+      pages.add(page);
+    } else if (span) {
+      const start = Number(span[1]);
+      const end = Number(span[2]);
+      if (start < 1 || end < start || end > totalPages) {
+        throw Error(`Page range "${part}" is invalid for a ${totalPages}-page PDF.`);
+      }
+      for (let p = start; p <= end; p++) pages.add(p);
+    } else {
+      throw Error('Enter a valid page range (for example: 1-5 or 2, 4-6).');
+    }
+  }
+  if (!pages.size) throw Error('Select at least one PDF page.');
+  return [...pages].sort((a, b) => a - b);
 }
 
 function extractPdfPageLines(items) {
@@ -13,7 +42,7 @@ function extractPdfPageLines(items) {
     const str = item.str || '';
     const y = Array.isArray(item.transform) ? item.transform[5] : null;
     if (lastY !== null && y !== null && Math.abs(y - lastY) > 2 && current.trim()) {
-      lines.push(cleanPdfLine(current));
+      lines.push(cleanLine(current));
       current = '';
     }
     if (str) {
@@ -22,27 +51,50 @@ function extractPdfPageLines(items) {
     }
     if (y !== null) lastY = y;
     if (item.hasEOL && current.trim()) {
-      lines.push(cleanPdfLine(current));
+      lines.push(cleanLine(current));
       current = '';
     }
   }
-  if (current.trim()) lines.push(cleanPdfLine(current));
+  if (current.trim()) lines.push(cleanLine(current));
   return lines.join('\n');
 }
 
-// Only compare page margins: a repeated definition in body text can still matter.
-export function cleanPdfPages(pages) {
-  const lines = pages.map(page => page.split('\n').map(cleanPdfLine).filter(Boolean));
-  const signatures = new Map();
-  const signature = line => line.toLowerCase().replace(/\d+/g, '#');
-  for (const page of lines) {
-    const edges = [...page.slice(0, 2), ...page.slice(-2)];
-    for (const id of new Set(edges.map(signature))) signatures.set(id, (signatures.get(id) || 0) + 1);
+export function extractPptxSlideXml(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  return [...doc.getElementsByTagNameNS('*', 'p')]
+    .map(p => [...p.getElementsByTagNameNS('*', 't')].map(t => t.textContent).join(''))
+    .map(cleanLine).filter(Boolean).join('\n');
+}
+
+async function readPptx(file) {
+  const { default: JSZip } = await import('jszip');
+  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  let slidePaths = Object.keys(zip.files)
+    .filter(name => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
+    .sort((a, b) => {
+      const numA = Number(a.match(/slide(\d+)\.xml$/i)?.[1] || 0);
+      const numB = Number(b.match(/slide(\d+)\.xml$/i)?.[1] || 0);
+      return numA - numB;
+    });
+  const manifest = zip.file('ppt/presentation.xml');
+  const relationships = zip.file('ppt/_rels/presentation.xml.rels');
+  if (manifest && relationships) {
+    const parse = async entry => new DOMParser().parseFromString(await entry.async('string'), 'application/xml');
+    const rels = await parse(relationships);
+    const order = await parse(manifest);
+    const paths = new Map([...rels.getElementsByTagNameNS('*','Relationship')].map(node =>
+      [node.getAttribute('Id'), new URL(node.getAttribute('Target'), 'https://deck.local/ppt/presentation.xml').pathname.slice(1)]));
+    slidePaths = [...order.getElementsByTagNameNS('*','sldId')].map(node =>
+      paths.get([...node.attributes].find(attr => attr.localName === 'id' && attr.namespaceURI)?.value));
   }
-  return lines.map(page => page.filter((line, i) => {
-    if (i >= 2 && i < page.length - 2) return true;
-    return signatures.get(signature(line)) < 2 || /[.!?]$/.test(line);
-  }).join('\n')).join('\n\n').trim();
+  const slides = [];
+  for (const [index,path] of slidePaths.entries()) {
+    if (!zip.file(path)) throw Error('A slide referenced by this presentation is missing.');
+    const xml = await zip.files[path].async('string');
+    const slideText = extractPptxSlideXml(xml);
+    if (slideText) slides.push({source: file.name + ' · Slide ' + (index+1), text: slideText});
+  }
+  return slides;
 }
 
 async function runOcrOnSources(sources, onStatus) {
@@ -61,15 +113,15 @@ async function runOcrOnSources(sources, onStatus) {
   return chunks.join('\n');
 }
 
-async function ocrPdfDocument(doc, onStatus) {
-  const total = Math.min(doc.numPages, MAX_OCR_PDF_PAGES);
+async function ocrPdfDocument(doc, selected, onStatus) {
   const { createWorker } = await import('tesseract.js');
   const worker = await createWorker('eng');
-  const pages = [];
+  const pages = new Map();
   try {
-    for (let i = 1; i <= total; i++) {
-      if (onStatus) onStatus(`Scanning PDF with OCR (page ${i} of ${total})…`);
-      const page = await doc.getPage(i);
+    for (let i = 0; i < selected.length; i++) {
+      const pageNum = selected[i];
+      if (onStatus) onStatus(`Scanning PDF with OCR (page ${i + 1} of ${selected.length})…`);
+      const page = await doc.getPage(pageNum);
       const viewport = page.getViewport({ scale: 1.8 });
       const canvas = document.createElement('canvas');
       canvas.width = Math.ceil(viewport.width);
@@ -80,15 +132,15 @@ async function ocrPdfDocument(doc, onStatus) {
       page.cleanup();
       canvas.width = 0;
       canvas.height = 0;
-      if (data?.text?.trim()) pages.push(data.text.trim());
+      if (data?.text?.trim()) pages.set(pageNum, data.text.trim());
     }
   } finally {
     await worker.terminate();
   }
-  return cleanPdfPages(pages);
+  return pages;
 }
 
-async function readFile(file, onStatus) {
+async function readFile(file, onStatus, pageRange) {
   const ext = file.name.split('.').pop().toLowerCase();
   if (ext === 'txt') return file.text();
   if (ext === 'docx') {
@@ -96,6 +148,7 @@ async function readFile(file, onStatus) {
     const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
     return result.value;
   }
+  if (ext === 'pptx') return readPptx(file);
   if (IMAGE_EXTENSIONS.has(ext)) {
     if (onStatus) onStatus(`Reading ${file.name} with OCR…`);
     return runOcrOnSources([file], onStatus);
@@ -107,36 +160,43 @@ async function readFile(file, onStatus) {
     const task = pdf.getDocument({ data: await file.arrayBuffer() });
     try {
       const doc = await task.promise;
-      const pages = [];
-      for (let i = 1; i <= doc.numPages; i++) {
-        const page = await doc.getPage(i);
+      const pageNumbers = parsePageRange(pageRange, doc.numPages);
+      const pages = new Map();
+      const scans = [];
+      for (const pageNum of pageNumbers) {
+        const page = await doc.getPage(pageNum);
         const content = await page.getTextContent();
-        pages.push(extractPdfPageLines(content.items));
+        const pageText = extractPdfPageLines(content.items);
         page.cleanup();
+        pages.set(pageNum, pageText);
+        if (pageText.length < 20) scans.push(pageNum);
       }
-      const extracted = cleanPdfPages(pages);
-      if (extracted.length >= 20) return extracted;
-      return await ocrPdfDocument(doc, onStatus);
+      if (scans.length > MAX_OCR_PDF_PAGES) throw Error('Select a range with at most 15 scanned pages.');
+      if (scans.length) {
+        for (const [number,text] of await ocrPdfDocument(doc, scans, onStatus)) pages.set(number,text);
+      }
+      return [...pages].filter(([,text]) => text).map(([number,text]) => ({source: file.name + ' · Page ' + number, text}));
     } finally {
       await task.destroy();
     }
   }
-  throw Error('Choose a PDF, DOCX, TXT, or image file.');
+  throw Error('Choose a PDF, DOCX, PPTX, TXT, or image file.');
 }
 
-export async function collectMaterial(notes, files, onStatus) {
-  const parts = [notes.trim()];
+export async function collectMaterial(notes, files, onStatus, options = {}) {
+  const parts = notes.trim() ? [{source: 'Pasted notes', text: notes.trim()}] : [];
   if (files.reduce((total, f) => total + f.size, 0) > 10 * 1024 * 1024) {
     throw Error('Choose files totaling 10 MB or less.');
   }
   for (const file of files) {
     let value;
-    try { value = await readFile(file, onStatus); }
+    try { value = await readFile(file, onStatus, options.pageRange); }
     catch (error) { throw Error(file.name + ' — ' + error.message); }
-    if (!value.trim()) throw Error(file.name + ' contains no readable text. Paste the text from the document instead.');
-    parts.push(value.trim());
+    const sections = Array.isArray(value) ? value : [{source: file.name, text: value.trim()}];
+    if (!sections.some(section => section.text)) throw Error(file.name + ' contains no readable text. Paste the text from the document instead.');
+    parts.push(...sections);
   }
-  const text = parts.filter(Boolean).join('\n\n');
+  const text = parts.map(part => part.text).join('\n\n');
   if (text.length > 100000) throw Error('Choose a shorter section of your material (up to 100,000 characters).');
-  return text;
+  return parts;
 }

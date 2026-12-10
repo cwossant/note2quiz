@@ -1,5 +1,6 @@
 import { collectMaterial } from './materials.js';
-import { localQuestions, usableReviewQuestion, explainAnswer } from './generate.js';
+import { openEditor } from './editor.js';
+import { flashcardQuestion, shuffle, localQuestions, usableReviewQuestion, explainAnswer } from './generate.js';
 
 const el = id => document.getElementById(id);
 const sampleNotes = [
@@ -42,23 +43,52 @@ function validateSettings(){
 el('options').oninput = validateSettings;
 function clearMaterialError(){ el('material').setCustomValidity(''); }
 el('material').oninput = clearMaterialError;
-el('doc').onchange = clearMaterialError;
+function updateRange() {
+ clearMaterialError();
+ el('range-label').hidden = ![...el('doc').files].some(file => /\.pdf$/i.test(file.name));
+}
+el('doc').onchange = updateRange;
 el('sample').onclick = () => {
  el('material').value = sampleNotes.slice(0,5).join(' ');
  el('material').setCustomValidity('');
  const files = new DataTransfer();
  files.items.add(new File([sampleNotes.slice(5).join('\n')], 'water-cycle.txt', {type:'text/plain'}));
  el('doc').files = files.files;
+ updateRange();
 };
-el('materials').onsubmit = event => {
+let sections = [], draftTitle;
+el('materials').onsubmit = async event => {
  event.preventDefault();
  if (!el('material').value.trim() && el('doc').files.length === 0) {
   el('material').setCustomValidity('Paste notes or attach a study file to continue.');
   el('material').reportValidity();
   return;
  }
- el('settings').showModal();
+ const controls = [...el('materials').querySelectorAll('input,textarea,button')];
+ controls.forEach(control => control.disabled = true);
+ const status = value => { el('read-status').textContent = value; };
+ try {
+  status('Reading study material…');
+  const files = [...el('doc').files];
+  sections = await collectMaterial(el('material').value, files, status, {pageRange: el('page-range').value});
+  draftTitle = buildQuizTitle(el('material').value, files);
+  el('passages').replaceChildren();
+  for (const section of sections) {
+   const label = document.createElement('label');
+   label.className = 'sheet';
+   const input = document.createElement('textarea');
+   input.value = section.text;
+   input.oninput = () => {section.text = input.value;};
+   label.append(section.source,input);
+   el('passages').append(label);
+  }
+  status('');
+  show('preview');
+ } catch(error) {status(error.message);}
+ finally {controls.forEach(control => control.disabled = false);}
 };
+el('preview-back').onclick = () => show('create');
+el('options-open').onclick = () => {el('generation-status').textContent='';el('settings').showModal();};
 el('cancel').onclick = () => el('settings').close();
 const STORAGE_KEY = 'note2quiz:saved-quizzes';
 const MAX_SAVED_QUIZZES = 20;
@@ -134,7 +164,14 @@ function renderSavedQuizzes() {
  const list = el('saved-list');
  container.hidden = saved.length === 0;
  list.replaceChildren();
+ const filter = el('subject-filter');
+ const selected = filter.value;
+ filter.replaceChildren(new Option('All subjects',''));
+ for (const name of [...new Set(saved.map(item => item.subject).filter(Boolean))].sort()) filter.add(new Option(name,name));
+ if ([...filter.options].some(option => option.value === selected)) filter.value = selected;
+ filter.onchange = renderSavedQuizzes;
  saved.forEach(item => {
+  if (filter.value && item.subject !== filter.value) return;
   const card = document.createElement('article');
   card.className = 'sheet';
   const heading = document.createElement('h3');
@@ -144,7 +181,7 @@ function renderSavedQuizzes() {
   const formatLabels = [...new Set(item.questions.map(q => types[q.type]).filter(Boolean))].join(', ');
   const parts = [
    `${item.questions.length} ${item.questions.length === 1 ? 'question' : 'questions'}`,
-   formatLabels,
+   item.subject, formatLabels,
    item.engine,
    item.lastScore ? `Last score: ${item.lastScore.correct}/${item.lastScore.total}` : null,
    item.createdAt ? formatSavedDate(item.createdAt) : null
@@ -159,7 +196,13 @@ function renderSavedQuizzes() {
   retakeBtn.className = 'primary';
   retakeBtn.textContent = 'Take again';
   retakeBtn.onclick = () => startQuiz(item);
-  actions.append(retakeBtn);
+  const edit = document.createElement('button');
+  edit.textContent = 'Edit quiz';
+  edit.onclick = () => editQuiz(item);
+  const cards = document.createElement('button');
+  cards.textContent = 'Flashcards';
+  cards.onclick = () => studyCards(item);
+  actions.append(retakeBtn,edit,cards);
   const missedCount = Array.isArray(item.missedIndices) ? item.missedIndices.length : 0;
   if (missedCount > 0) {
    const missedBtn = document.createElement('button');
@@ -178,10 +221,14 @@ function renderSavedQuizzes() {
  });
 }
 
-function startQuiz(quizEntry, requestedCount, subsetQuestions) {
+let countdown;
+function startQuiz(quizEntry, requestedCount, subsetQuestions, firstAttempt = false) {
  currentQuiz = quizEntry;
  currentIsSubset = Boolean(subsetQuestions);
- questions = subsetQuestions || quizEntry.questions;
+ const pool = subsetQuestions || quizEntry.questions;
+ questions = (firstAttempt ? pool : shuffle(pool)).map(q => ({
+  ...q, originalIndex: quizEntry.questions.indexOf(q), options: firstAttempt ? q.options : shuffle(q.options)
+ }));
  answers = Array(questions.length).fill(null);
  page = 0;
  immediate = Boolean(quizEntry.immediate);
@@ -189,6 +236,17 @@ function startQuiz(quizEntry, requestedCount, subsetQuestions) {
  const subsetNote = subsetQuestions ? ' (missed questions)' : '';
  el('engine').textContent = `${quizEntry.engine ? quizEntry.engine + ' · ' : ''}${questions.length} ${questions.length === 1 ? 'question' : 'questions'}${countNote}${subsetNote}`;
  show('quiz');
+ el('clock').textContent = '';
+ if (quizEntry.minutes) {
+  const deadline = Date.now() + quizEntry.minutes * 60000;
+  const tick = () => {
+   const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+   el('clock').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
+   if (!seconds) finish(true);
+  };
+  countdown = setInterval(tick,250);
+  tick();
+ }
  draw();
 }
 
@@ -200,7 +258,8 @@ function startMissedQuiz(quizEntry, missedIndices) {
 
 function show(id){
  clearTimeout(timer);
- for(const section of ['create','quiz','results']) el(section).hidden = section !== id;
+ clearInterval(countdown);
+ for(const section of ['create','quiz','results','editor','preview','cards']) el(section).hidden = section !== id;
  if (id === 'create') renderSavedQuizzes();
 }
 let loading = false;
@@ -216,26 +275,20 @@ el('options').onsubmit = async event => {
  const controls = [...el('options').querySelectorAll('input,button')];
  controls.forEach(control => control.disabled=true);
  try {
-  el('generation-status').textContent='Reading study material…';
-  const notesValue = el('material').value;
-  const attachedFiles = [...el('doc').files];
-  const text=await collectMaterial(notesValue, attachedFiles, status => {
-   el('generation-status').textContent = status;
-  });
-  el('generation-status').textContent='Analyzing study facts and preparing the answer key…';
+  el('generation-status').textContent='Generating questions…';
   await new Promise(resolve => setTimeout(resolve, 0));
-  const generated=localQuestions(text, count, formats);
+  if (sections.reduce((sum, section) => sum + section.text.length, 0) > 100000) throw Error('Shorten the text to 100,000 characters.');
+  const generated=localQuestions(sections, count, formats);
   const quizEntry = {
    id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()),
-   title: buildQuizTitle(notesValue, attachedFiles),
+   title: draftTitle,
    engine: 'Offline NLP',
    immediate: isImmediate,
    questions: generated,
    createdAt: Date.now()
   };
-  saveNewQuiz(quizEntry);
   el('settings').close();
-  startQuiz(quizEntry, count);
+  editQuiz(quizEntry, count);
   el('generation-status').textContent='';
  }catch(error){el('generation-status').textContent=error.message;}
  finally{loading=false;controls.forEach(control=>control.disabled=false);}
@@ -295,7 +348,7 @@ function draw(){
  const feedback = el('feedback');
  feedback.replaceChildren();
  if (answer && immediate) {
-  feedback.append(answer.correct ? 'Correct.' : 'Incorrect.', answerKey(q), q.quote);
+  feedback.append(answer.correct ? 'Correct.' : 'Incorrect.', answerKey(q), evidenceText(q));
  } else if (answer) feedback.textContent = 'Answer recorded.';
  el('next').hidden = !answer;
  el('next').textContent = page===questions.length-1?'Finish exam':'Next';
@@ -323,14 +376,17 @@ el('response').onsubmit=event=>{
 function advance(){
  clearTimeout(timer);
  if(page+1<questions.length){page++;draw();return;}
+ finish(false);
+}
+function finish(expired) {
  show('results');
  const correct=answers.filter(answer=>answer?.correct).length;
  const skipped=answers.filter(answer=>!answer).length;
  const missedIndices=questions.map((_,i)=>i).filter(i=>!answers[i]?.correct);
- const missedSubset=missedIndices.map(i=>questions[i]);
- if(!currentIsSubset && currentQuiz) updateSavedQuizResult(currentQuiz.id, correct, questions.length, missedIndices);
+ const missedSubset=missedIndices.map(i=>currentQuiz.questions[questions[i].originalIndex]);
+ if(!currentIsSubset && currentQuiz) updateSavedQuizResult(currentQuiz.id, correct, questions.length, missedIndices.map(i => questions[i].originalIndex));
  el('score').textContent=correct+' of '+questions.length+' correct';
- el('summary').textContent=skipped+' skipped. Review your answers below.';
+ el('summary').textContent=(expired ? 'Time is up. ' : '')+skipped+' skipped. Review your answers below.';
  el('retake').textContent=currentIsSubset?'Retake full quiz':'Retake quiz';
  el('retake').onclick=()=>{if(currentQuiz) startQuiz(currentQuiz);};
  el('retry-missed').hidden=missedSubset.length===0;
@@ -347,7 +403,7 @@ function advance(){
   response.textContent = 'Your answer: '+(answers[i]?.value || 'Skipped');
   const evidence = document.createElement('blockquote');
   evidence.className = 'source';
-  evidence.textContent = q.quote;
+  evidence.textContent = evidenceText(q);
   article.append(answerKey(q), response, evidence);
   el('review').append(article);
  });
@@ -360,3 +416,55 @@ el('back').onclick=()=>{page--;draw();};
 el('exit').onclick=()=>{show('create');el('material').focus();};
 el('again').onclick=()=>{show('create');el('material').focus();};
 renderSavedQuizzes();
+
+function evidenceText(q) {
+ return [...(q.sources || []),q.quote].join(' — ');
+}
+function editQuiz(entry,count) {
+ show('editor');
+ openEditor(entry, count, (draft, start) => {
+  saveNewQuiz(draft);
+  if (start) startQuiz(draft, count, null, true);
+  else show('create');
+ }, () => show(count ? 'preview' : 'create'));
+}
+function studyCards(entry) {
+ let index = 0;
+ show('cards');
+ function drawCard() {
+  const q = flashcardQuestion(entry.questions[index]);
+  el('card-count').textContent = entry.title + ' · ' + (index + 1) + ' of ' + entry.questions.length;
+  el('card-front').textContent = q.pairs ? q.pairs.join(' / ') : q.prompt;
+  el('card-answer').replaceChildren(answerKey(q), evidenceText(q));
+  el('card-answer').hidden = true;
+  el('flip').textContent = 'Show answer';
+  el('card-prev').disabled = index === 0;
+  el('card-next').disabled = index === entry.questions.length - 1;
+ }
+ el('flip').onclick = () => {
+  const answer = el('card-answer');
+  answer.hidden = !answer.hidden;
+  el('flip').textContent = answer.hidden ? 'Show answer' : 'Hide answer';
+ };
+ el('card-prev').onclick = () => {index--; drawCard();};
+ el('card-next').onclick = () => {index++; drawCard();};
+ el('card-close').onclick = () => show('create');
+ drawCard();
+}
+document.addEventListener('keydown', event => {
+ if (el('quiz').hidden || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+     event.target.closest?.('input:not([type=radio]),select,textarea')) return;
+ const option = /^[1-4]$/.test(event.key) && el('choices').querySelectorAll('input[type=radio]')[Number(event.key)-1];
+ if (option && !option.disabled) {event.preventDefault();option.click();}
+ if (event.key === 'Enter' && answers[page] && !event.target.closest?.('button')) {event.preventDefault();advance();}
+});
+function setTheme(dark) {
+ document.documentElement.classList.toggle('dark', dark);
+ el('theme').setAttribute('aria-pressed', String(dark));
+}
+try {setTheme(localStorage.getItem('note2quiz:theme') === 'dark');} catch {}
+el('theme').onclick = () => {
+ const dark = !document.documentElement.classList.contains('dark');
+ setTheme(dark);
+ try {localStorage.setItem('note2quiz:theme', dark ? 'dark' : 'light');} catch {}
+};

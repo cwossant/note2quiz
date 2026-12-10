@@ -46,7 +46,7 @@ const blockedPosTags = new Set(['Pronoun', 'Determiner', 'Preposition', 'Conjunc
 
 const pattern = /[\p{L}][\p{L}\p{N}’-]*/gu;
 
-function shuffle(values) {
+export function shuffle(values) {
   const result = [...values];
   for (let i = result.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -179,16 +179,28 @@ function pickBlankTarget(quote) {
 }
 
 export function usableReviewQuestion(q) {
-  if (!q || typeof q.quote !== 'string' || typeof q.prompt !== 'string' || !q.key ||
-      documentFurniture.test(q.quote) || documentFurniture.test(q.prompt)) return false;
+  if (!q || typeof q.quote !== 'string' || typeof q.prompt !== 'string' || !q.key) return false;
+  if (typeof q.key !== 'string' || !Array.isArray(q.options)) return false;
+  if (q.edited) {
+    if (!q.prompt.trim() || !q.key.trim()) return false;
+    if (q.type === 2) return true;
+    if (q.type === 3) return q.pairs?.length === 2 && q.pairs.every(Boolean) &&
+      q.key.split(' / ').length === 2 && q.key.split(' / ').every(key => q.options.includes(key));
+    return [0,1].includes(q.type) && q.options.length >= 2 && q.options.includes(q.key);
+  }
+  if (documentFurniture.test(q.quote) || documentFurniture.test(q.prompt)) return false;
   if (q.type === 3) {
     const keys = q.key.split(' / ');
     return Array.isArray(q.pairs) && q.pairs.length === 2 && keys.length === 2 &&
       q.pairs.every((clue,i) => typeof clue === 'string' && supportedBlank(clue,keys[i],q.quote));
   }
   if (!isSubstantiveSentence(q.quote) || !pickBlankTarget(q.quote)) return false;
-  if (q.type === 1) return ['True','False'].includes(q.key) &&
-    (q.prompt === q.quote ? q.key === 'True' : q.prompt.startsWith('According to the material, “') && q.prompt.includes('_____'));
+  if (q.type === 1) {
+    if (!['True','False'].includes(q.key)) return false;
+    if (q.prompt === q.quote) return q.key === 'True';
+    if (q.prompt.startsWith('According to the material, “') && q.prompt.includes('_____')) return true;
+    return q.key === 'False' && typeof q.replacement === 'string' && q.prompt === replaceSubject(q.quote, q.replacement);
+  }
   return [0,2].includes(q.type) && supportedBlank(q.prompt,q.key,q.quote);
 }
 
@@ -206,7 +218,14 @@ function explainClue(term, clue) {
   return term + ', which ' + detail;
 }
 
+export function flashcardQuestion(question) {
+  if (question.type !== 1 || question.edited) return question;
+  const target = pickBlankTarget(question.quote);
+  return {...question, type: 2, key: target.term, prompt: replaceSubject(question.quote, '_____')};
+}
+
 export function explainAnswer(question) {
+  if (question.edited) return 'Compare your answer with the source passage below.';
   if (question.type === 3) {
     const terms = question.key.split(' / ');
     const reasons = question.pairs.map((clue, i) => explainClue(terms[i], clue));
@@ -222,6 +241,11 @@ export function explainAnswer(question) {
   return 'The clue describes ' + explainClue(question.key, question.prompt) + '.';
 }
 
+function replaceSubject(quote, replacement) {
+  const {index,term} = pickBlankTarget(quote);
+  return quote.slice(0,index) + replacement + quote.slice(index + term.length);
+}
+
 function matchCase(sample, target) {
   if (/^[A-Z]{2,}$/.test(target)) return sample;
   if (/^[A-Z]/.test(target) && /^[a-z]/.test(sample)) return sample[0].toUpperCase() + sample.slice(1);
@@ -230,7 +254,14 @@ function matchCase(sample, target) {
 }
 
 export function localQuestions(text, count, formats) {
-  const sentences = extractStudyDetails(text);
+  const sections = typeof text === 'string' ? [{text}] : text;
+  const sources = new Map();
+  for (const section of sections) {
+    for (const quote of extractStudyDetails(section.text)) {
+      if (!sources.has(quote)) sources.set(quote, section.source);
+    }
+  }
+  const sentences = [...sources.keys()];
   const freqMap = new Map();
   for (const s of sentences) {
     for (const w of s.match(pattern) || []) {
@@ -301,15 +332,15 @@ export function localQuestions(text, count, formats) {
     const primaryOthers = shuffle(conceptPool.filter(compatible).map(([, word]) => matchCase(word, term)));
     const fallbackOthers = shuffle(extraPool.filter(compatible).map(([, word]) => matchCase(word, term)));
     const others = [...primaryOthers, ...fallbackOthers];
-    let q = { type, prompt: clue, quote, key: term, options: [] };
+    let q = { type, prompt: clue, quote, sources: [sources.get(quote)].filter(Boolean), key: term, options: [] };
 
     if (type === 0) {
       if (others.length < 3) continue;
       q.options = shuffle([term, ...others.slice(0, 3)]);
     } else if (type === 1) {
       const truth = Math.random() < 0.5 || !others.length;
-      const statement = 'According to the material, “' + (truth ? term : others[0]) + '” completes this statement: ' + clue;
-      q = { ...q, prompt: statement, key: truth ? 'True' : 'False', options: ['True', 'False'] };
+      const replacement = truth ? term : others[0];
+      q = { ...q, replacement, prompt: replaceSubject(quote, replacement), key: truth ? 'True' : 'False', options: ['True','False'] };
     } else if (type === 3) {
       let partner = null;
       for (let offset = 1; offset < rows.length; offset++) {
@@ -323,6 +354,7 @@ export function localQuestions(text, count, formats) {
         pairs: [clue, partner.clue],
         options: shuffle([term, partner.term]),
         key: [term, partner.term].join(' / '),
+        sources: [...new Set([sources.get(quote), sources.get(partner.quote)].filter(Boolean))],
         quote: quote + ' ' + partner.quote
       };
     }

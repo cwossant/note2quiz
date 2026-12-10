@@ -22,3 +22,12 @@ dialog{padding:26px;box-shadow:0 24px 90px #142c2329}
 .answer-key > span { display:block; font-size:.87rem; }
 .answer-key strong { display:block; font-size:1.13rem; }
 .answer-key > .explanation { margin-top:6px; font-size:1rem; line-height:1.5; }
+
+#edit-form label > input,#range-label input{display:block;width:100%;padding:8px 12px;margin:5px 0 14px;border:1px solid #82948688;border-radius:6px;font:inherit}
+summary{cursor:pointer;font-weight:650}details[open] summary{margin-bottom:14px}
+#passages textarea{margin-top:8px}.quiz-footer{justify-content:space-between;gap:12px;flex-wrap:wrap}
+.dark{color-scheme:dark;--card:#20322a}
+.dark body{background:#14221b;color:#e6f3eb}
+.dark .sheet,.dark .answers label,.dark select,.dark #entry{background:var(--card)}
+.dark #engine,.dark .saved-meta{color:#b6ccbe}
+.dark .answer-key{background:#294b39;color:#e1f6e8}
