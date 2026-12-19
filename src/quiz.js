@@ -56,29 +56,6 @@ el('sample').onclick = () => {
  el('doc').files = files.files;
  updateRange();
 };
-let sections = [], draftTitle;
-el('materials').onsubmit = async event => {
- event.preventDefault();
- if (!el('material').value.trim() && el('doc').files.length === 0) {
-  el('material').setCustomValidity('Paste notes or attach a study file to continue.');
-  el('material').reportValidity();
-  return;
- }
- const controls = [...el('materials').querySelectorAll('input,textarea,button')];
- controls.forEach(control => control.disabled = true);
- const status = value => { el('read-status').textContent = value; };
- try {
-  status('Reading study material…');
-  const files = [...el('doc').files];
-  sections = await collectMaterial(el('material').value, files, status, {pageRange: el('page-range').value});
-  draftTitle = buildQuizTitle(el('material').value, files);
-  status('');
-  el('generation-status').textContent = '';
-  el('settings').showModal();
- } catch(error) {status(error.message);}
- finally {controls.forEach(control => control.disabled = false);}
-};
-el('cancel').onclick = () => el('settings').close();
 const STORAGE_KEY = 'note2quiz:saved-quizzes';
 const MAX_SAVED_QUIZZES = 20;
 
@@ -252,19 +229,29 @@ function show(id){
  if (id === 'create') renderSavedQuizzes();
 }
 let loading = false;
-el('settings').addEventListener('cancel',event=>{if(loading) event.preventDefault();});
 el('options').onsubmit = async event => {
  event.preventDefault();
  validateSettings();
  if(loading || !el('options').reportValidity()) return;
+ if (!el('material').value.trim() && el('doc').files.length === 0) {
+  el('material').setCustomValidity('Paste notes or attach a study file to continue.');
+  el('material').reportValidity();
+  return;
+ }
  const formats = types.map((_,i)=>i).filter(i=>typeInputs[i].checked);
  const count = el('length').valueAsNumber;
  const isImmediate = el('options').elements.timing.value === 'now';
  loading = true;
- const controls = [...el('options').querySelectorAll('input,button')];
+ const controls = [...el('options').querySelectorAll('input,textarea,button')];
  controls.forEach(control => control.disabled=true);
  try {
-  el('generation-status').textContent='Generating questions…';
+  const files = [...el('doc').files];
+  const notes = el('material').value;
+  const status = value => {el('generation-status').textContent = value;};
+  status('Reading study material…');
+  const sections = await collectMaterial(notes, files, status, {pageRange: el('page-range').value});
+  const draftTitle = buildQuizTitle(notes, files);
+  status('Generating questions…');
   await new Promise(resolve => setTimeout(resolve, 0));
   if (sections.reduce((sum, section) => sum + section.text.length, 0) > 100000) throw Error('Shorten the text to 100,000 characters.');
   const generated=localQuestions(sections, count, formats);
@@ -276,7 +263,6 @@ el('options').onsubmit = async event => {
    questions: generated,
    createdAt: Date.now()
   };
-  el('settings').close();
   editQuiz(quizEntry, count);
   el('generation-status').textContent='';
  }catch(error){el('generation-status').textContent=error.message;}

@@ -47,15 +47,11 @@ test('slide headings and instructions stay out of direct true/false questions', 
   }
 });
 
-test('materials open quiz options directly and edited questions survive save, retake, timed scoring and flashcard review', async () => {
+test('inline quiz settings generate editable questions that survive save, retake, timed scoring and flashcard review', async () => {
   document.body.innerHTML = readFileSync('index.html','utf8');
   const id = name => document.getElementById(name);
-  id('settings').showModal = () => id('settings').open = true;
-  id('settings').close = () => id('settings').open = false;
   await import('../src/quiz.js');
   id('material').value = [first,second,third].join('\n');
-  await id('materials').onsubmit(new Event('submit'));
-  expect(id('settings').open).toBe(true);
   await id('options').onsubmit(new Event('submit'));
   const panels = id('edit-list').querySelectorAll('details');
   expect(panels).toHaveLength(3);
