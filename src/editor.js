@@ -14,6 +14,23 @@ function field(parent, caption, value, onChange) {
   return input;
 }
 
+function pageCoverage(questions) {
+  const files = new Map();
+  for (const question of questions) {
+    for (const source of question.sources || []) {
+      const match = /^(.*\.pdf) · Page (\d+)$/i.exec(source);
+      if (!match) continue;
+      const [, name, page] = match;
+      if (!files.has(name)) files.set(name, new Set());
+      files.get(name).add(Number(page));
+    }
+  }
+  return Array.from(files, ([name, pages]) => {
+    const numbers = [...pages].sort((a, b) => a - b);
+    return name + ' · ' + (numbers.length === 1 ? 'page ' : 'pages ') + numbers.join(', ');
+  }).join(' | ');
+}
+
 export function openEditor(entry, requestedCount, onSave, onCancel) {
   const draft = structuredClone(entry);
   el('quiz-name').value = draft.title;
@@ -25,6 +42,9 @@ export function openEditor(entry, requestedCount, onSave, onCancel) {
     el('edit-count').textContent = requestedCount && draft.questions.length < requestedCount
       ? draft.questions.length + ' questions available of ' + requestedCount + ' requested.'
       : draft.questions.length + ' questions';
+    const coverage = el('page-coverage');
+    coverage.textContent = pageCoverage(draft.questions);
+    coverage.hidden = !coverage.textContent;
     draft.questions.forEach((q, index) => {
       const panel = document.createElement('details');
       panel.className = 'sheet';

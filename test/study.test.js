@@ -91,10 +91,33 @@ test('materials open quiz options directly and edited questions survive save, re
     id('next').click();
     vi.advanceTimersByTime(60000);
     expect(id('score').textContent).toBe('1 of 2 correct');
+    expect(id('retry-missed').matches('.primary:not([hidden])')).toBe(true);
+    expect(id('retake').classList.contains('primary')).toBe(false);
     expect(saved().missedIndices).toEqual([0]);
     id('again').click();
     action('Retry missed (1)').click();
     expect(id('question').textContent).toBe(saved().questions[0].prompt);
-    id('exit').click();
+    const correct = saved().questions[0].key;
+    [...id('choices').querySelectorAll('input')].find(input => input.value === correct).click();
+    id('next').click();
+    expect(id('retake').classList.contains('primary')).toBe(true);
+    expect(id('retry-missed').hidden).toBe(true);
   } finally {spy.mockRestore();vi.useRealTimers();}
+});
+
+test('page coverage groups citations by PDF and updates when a question is deleted', async () => {
+  document.body.innerHTML = readFileSync('index.html','utf8');
+  const {openEditor} = await import('../src/editor.js');
+  const question = {type:2, prompt:'_____', key:'Water', quote:first, options:[]};
+  openEditor({title:'Water', questions:[
+    {...question, sources:['A.pdf · Page 12','A.pdf · Page 2']},
+    {...question, sources:['A.pdf · Page 2','B.pdf · Page 1']},
+    question
+  ]});
+  const coverage = document.getElementById('page-coverage');
+  expect(coverage.textContent).toBe('A.pdf · pages 2, 12 | B.pdf · page 1');
+  document.querySelector('#edit-list button').click();
+  expect(coverage.textContent).toBe('A.pdf · page 2 | B.pdf · page 1');
+  document.querySelector('#edit-list button').click();
+  expect(coverage.hidden).toBe(true);
 });

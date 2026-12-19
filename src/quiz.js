@@ -376,6 +376,7 @@ function finish(expired) {
  if(!currentIsSubset && currentQuiz) updateSavedQuizResult(currentQuiz.id, correct, questions.length, missedIndices.map(i => questions[i].originalIndex));
  el('score').textContent=correct+' of '+questions.length+' correct';
  el('summary').textContent=(expired ? 'Time is up. ' : '')+skipped+' skipped. Review your answers below.';
+ el('retake').classList.toggle('primary', missedSubset.length === 0);
  el('retake').textContent=currentIsSubset?'Retake full quiz':'Retake quiz';
  el('retake').onclick=()=>{if(currentQuiz) startQuiz(currentQuiz);};
  el('retry-missed').hidden=missedSubset.length===0;
